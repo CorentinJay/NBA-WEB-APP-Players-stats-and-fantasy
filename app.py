@@ -292,6 +292,22 @@ def render_dataframe_with_filters(df: pd.DataFrame, key_prefix: str, height: int
                 filtered = filtered[filtered[col] == choice]
     st.dataframe(filtered, use_container_width=True, height=height, hide_index=True)
 
+def format_date_columns(df: pd.DataFrame) -> pd.DataFrame:
+    """Format date-like columns as YYYY-MM-DD (drops the '00:00:00' time part)."""
+    df = df.copy()
+    for col in df.columns:
+        if pd.api.types.is_datetime64_any_dtype(df[col]):
+            df[col] = df[col].dt.strftime("%Y-%m-%d")
+        elif pd.api.types.is_object_dtype(df[col]) or pd.api.types.is_string_dtype(df[col]):
+            try:
+                parsed = pd.to_datetime(df[col], errors="coerce", format="mixed")
+                if parsed.notna().sum() > len(df) * 0.5:
+                    # Keeps the original text when a value is not a date (e.g. "Out for season")
+                    df[col] = parsed.dt.strftime("%Y-%m-%d").where(parsed.notna(), df[col])
+            except Exception:
+                pass
+    return df
+
 def reg_season_qualify(df: pd.DataFrame) -> pd.DataFrame:
     """Keep only players with GP >= 72 % of the season maximum GP."""
     if "GP" not in df.columns:
@@ -569,18 +585,7 @@ elif st.session_state.page == "👤 Players":
     with tab_info:
         st.subheader("ℹ️ Player Information")
         try:
-            df_info = load_player_info()
-            # Format datetime columns to date only (YYYY-MM-DD)
-            for col in df_info.columns:
-                if pd.api.types.is_datetime64_any_dtype(df_info[col]):
-                    df_info[col] = df_info[col].dt.strftime("%Y-%m-%d")
-                elif df_info[col].dtype == object:
-                    try:
-                        parsed = pd.to_datetime(df_info[col], errors="coerce")
-                        if parsed.notna().sum() > len(df_info) * 0.5:
-                            df_info[col] = parsed.dt.strftime("%Y-%m-%d").where(parsed.notna(), df_info[col])
-                    except Exception:
-                        pass
+            df_info = format_date_columns(load_player_info())
             render_dataframe_with_filters(df_info, key_prefix="info")
         except Exception as e:
             st.error(f"❌ Error loading player info: {e}")
@@ -695,7 +700,7 @@ elif st.session_state.page == "🏟️ Team Stats":
     st.subheader("📊 Regular Season Statistics")
     try:
         # 30 teams: tall enough to show every row without scrolling
-        render_dataframe_with_filters(load_team_reg_season(), key_prefix="team_reg", height=1100)
+        st.dataframe(load_team_reg_season(), use_container_width=True, height=1100, hide_index=True)
     except Exception as e:
         st.error(f"❌ Error loading regular season team stats: {e}")
 
@@ -706,7 +711,7 @@ elif st.session_state.page == "🏟️ Team Stats":
         if df_team_post.empty:
             st.info("🕐 Post season has not started yet.")
         else:
-            render_dataframe_with_filters(df_team_post, key_prefix="team_post", height=600)
+            st.dataframe(df_team_post, use_container_width=True, height=600, hide_index=True)
     except Exception as e:
         st.error(f"❌ Error loading post season team stats: {e}")
 
@@ -720,7 +725,7 @@ elif st.session_state.page == "🏟️ Team Stats":
 elif st.session_state.page == "🏥 Injuries":
     st.title("🏥 Injury List")
     try:
-        render_dataframe_with_filters(load_injury_list(), key_prefix="injury")
+        render_dataframe_with_filters(format_date_columns(load_injury_list()), key_prefix="injury")
         st.markdown("---")
         st.caption("🏥 **Data Source:** ESPN injury report | Updated daily")
     except Exception as e:
