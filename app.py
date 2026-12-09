@@ -442,6 +442,8 @@ def create_radar_chart(
 
 if st.session_state.page == "🏠 Home":
     now = get_paris_now()
+    # Loaded once: drives both the calendar and the fantasy picks (empty during the All-Star break)
+    today_games = get_today_games()
     # Header banner: image + dark overlay for readability (plain blue if image missing)
     header_bg = (
         f"background-image: linear-gradient(rgba(0, 0, 0, 0.45), rgba(0, 0, 0, 0.45)), url('{HOME_HEADER_IMG}');"
@@ -462,7 +464,6 @@ if st.session_state.page == "🏠 Home":
         next_date = ALL_STAR_END + timedelta(days=1)
         st.info(f"🌟 ALL STAR GAME IN LOS ANGELES — Next game on {next_date.strftime('%b %d')}.")
     else:
-        today_games = get_today_games()
         if not today_games.empty:
             for _, game in today_games.iterrows():
                 st.markdown(
@@ -508,22 +509,26 @@ if st.session_state.page == "🏠 Home":
     st.markdown("---")
 
     # ── Today's best picks ──
-    # Deadline = first game of the day (Paris time)
-    deadline = ""
-    games_today = get_today_games()
-    if not games_today.empty and "Heure_paris" in games_today.columns:
-        first_time = games_today["Heure_paris"].dropna().min()
-        if pd.notna(first_time):
-            deadline = f" (deadline {first_time.strftime('%H:%M')})"
-    st.markdown(f"### 🔮 Today's Best Picks{deadline}")
-    try:
-        df_pred = load_fantasy_predictions()
-        if df_pred.empty:
-            st.info("No predictions available for today.")
-        else:
-            render_best_picks(df_pred)
-    except Exception as e:
-        st.error(f"❌ Error loading fantasy predictions: {e}")
+    # No games today → no picks, same message as the calendar
+    if today_games.empty:
+        st.markdown("### 🔮 Today's Best Picks")
+        st.info("No games scheduled for today.")
+    else:
+        # Deadline = first game of the day (Paris time)
+        deadline = ""
+        if "Heure_paris" in today_games.columns:
+            first_time = today_games["Heure_paris"].dropna().min()
+            if pd.notna(first_time):
+                deadline = f" (deadline {first_time.strftime('%H:%M')})"
+        st.markdown(f"### 🔮 Today's Best Picks{deadline}")
+        try:
+            df_pred = load_fantasy_predictions()
+            if df_pred.empty:
+                st.info("No predictions available for today.")
+            else:
+                render_best_picks(df_pred)
+        except Exception as e:
+            st.error(f"❌ Error loading fantasy predictions: {e}")
 
     st.markdown("---")
 
@@ -739,17 +744,21 @@ elif st.session_state.page == "🔮 Fantasy Predictions":
     st.title("🔮 Fantasy Predictions")
 
     today_games = get_today_games()
-    if not today_games.empty and "Heure_paris" in today_games.columns:
-        first_time = today_games.iloc[0]["Heure_paris"]
-        if pd.notna(first_time):
-            st.markdown(f"### ⏰ Deadline: {first_time.strftime('%H:%M')} (first game of the day)")
+    if today_games.empty:
+        # No games today → no predictions, same message as the calendar
+        st.info("No games scheduled for today.")
+    else:
+        if "Heure_paris" in today_games.columns:
+            first_time = today_games["Heure_paris"].dropna().min()
+            if pd.notna(first_time):
+                st.markdown(f"### ⏰ Deadline: {first_time.strftime('%H:%M')} (first game of the day)")
 
-    try:
-        render_dataframe_with_filters(load_fantasy_predictions(), key_prefix="fantasy")
-        st.markdown("---")
-        st.caption("🔮 **Data Source:** Prediction model based on NBA statistics | Generated daily")
-    except Exception as e:
-        st.error(f"❌ Error loading fantasy predictions: {e}")
+        try:
+            render_dataframe_with_filters(load_fantasy_predictions(), key_prefix="fantasy")
+            st.markdown("---")
+            st.caption("🔮 **Data Source:** Prediction model based on NBA statistics | Generated daily")
+        except Exception as e:
+            st.error(f"❌ Error loading fantasy predictions: {e}")
 
 # ─────────────────────────────────────────────
 # PAGE — QUIZZ NBA
